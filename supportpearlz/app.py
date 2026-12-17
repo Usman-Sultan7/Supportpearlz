@@ -2,13 +2,14 @@ import streamlit as st
 from openai import OpenAI
 from src.chains.rag_chain import get_rag_chain
 from pathlib import Path
-from src.ingestion.build_index import build_vector_store
+from src.ingestion.build_index import build_vector_store, index_is_current
+from src.retrieval.retriever import get_retriever
 
 # Dynamically locate the base directory for app.py to prevent path errors on cloud
 BASE_DIR = Path(__file__).resolve().parent
 
 st.set_page_config(
-    page_title="SupportPearlz AI | Enterprise Assistant",
+    page_title="SupportPearlz AI | Customer-Support Assistant",
     page_icon="🛡️",
     layout="wide"
 )
@@ -30,13 +31,13 @@ if "authenticated" not in st.session_state: st.session_state.authenticated = Fal
 if "api_key" not in st.session_state: st.session_state.api_key = ""
 if "prefilled_prompt" not in st.session_state: st.session_state.prefilled_prompt = None
 
-# --- SCREEN 1: Secure Enterprise Login Gate ---
+# --- SCREEN 1: API key check ---
 if not st.session_state.authenticated:
     col1, col2, col3 = st.columns([1, 1.4, 1])
     with col2:
         st.markdown("<br><br><div style='text-align: center;'><span style='font-size: 3.5rem;'>🛡️</span></div>", unsafe_allow_html=True)
-        st.markdown("<h1 style='text-align: center; color: #0F172A; font-size: 2.2rem;'>SupportPearlz Secure Portal</h1>", unsafe_allow_html=True)
-        st.markdown("<p style='text-align: center; color: #64748B;'>Enter your OpenAI API credentials to unlock the enterprise customer intelligence engine.</p><br>", unsafe_allow_html=True)
+        st.markdown("<h1 style='text-align: center; color: #0F172A; font-size: 2.2rem;'>SupportPearlz</h1>", unsafe_allow_html=True)
+        st.markdown("<p style='text-align: center; color: #64748B;'>Enter your OpenAI API key to start the customer-support assistant.</p><br>", unsafe_allow_html=True)
         
         st.markdown("<div class='auth-card'>", unsafe_allow_html=True)
         user_api_key = st.text_input("OpenAI API Key", type="password", placeholder="sk-proj-...", help="Your key is validated securely and kept only for your session.")
@@ -60,10 +61,10 @@ if not st.session_state.authenticated:
 
 # --- SCREEN 2: Pro Dashboard & Chat Interface ---
 with st.sidebar:
-    st.markdown("### 🎛️ Control Center\n---\n**System Status:** <span style='color: #10B981; font-weight: 600;'>● Operational</span>\n**LLM Engine:** `gpt-4o-mini`\n**Vector Index:** `FAISS (Local)`\n**Knowledge Scope:** `10 Documents`\n---", unsafe_allow_html=True)
+    st.markdown("### 🎛️ Control Center\n---\n**System Status:** <span style='color: #10B981; font-weight: 600;'>● Operational</span>\n**LLM Engine:** `gpt-4o-mini`\n**Vector Index:** `FAISS (Local)`\n**Knowledge Scope:** `9 Documents`\n---", unsafe_allow_html=True)
     
     st.markdown("#### 🚀 Quick Topics")
-    if st.button("AquaPearl 500 Warranty", use_container_width=True): st.session_state.prefilled_prompt = "What does the warranty cover for the AquaPearl 500 Pro?"
+    if st.button("AquaPure 500 Warranty", use_container_width=True): st.session_state.prefilled_prompt = "What does the warranty cover for the AquaPure 500?"
     if st.button("Shipping & Delivery Info", use_container_width=True): st.session_state.prefilled_prompt = "What are the standard shipping timelines and policies?"
     if st.button("Return & Refund Rules", use_container_width=True): st.session_state.prefilled_prompt = "What is the return and refund policy for hardware products?"
     if st.button("AirPearl Pro Specs", use_container_width=True): st.session_state.prefilled_prompt = "What are the core specifications of the AirPearl Pro Air Purifier?"
@@ -77,7 +78,7 @@ col_title, col_badge = st.columns([3, 1])
 with col_title:
     st.markdown("<h1 class='main-header'>🛡️ SupportPearlz Assistant</h1><p class='sub-header'>Instant, accurate, and grounded answers sourced directly from Pearlz Home Systems knowledge repositories.</p>", unsafe_allow_html=True)
 with col_badge:
-    st.markdown("<br><div class='metric-container'><b>Mode:</b> Production RAG<br><span style='color: #2563EB; font-size: 0.85rem;'>Strictly Grounded</span></div>", unsafe_allow_html=True)
+    st.markdown("<br><div class='metric-container'><b>Mode:</b> RAG<br><span style='color: #2563EB; font-size: 0.85rem;'>Strictly Grounded</span></div>", unsafe_allow_html=True)
 st.markdown("---")
 
 if "messages" not in st.session_state: st.session_state.messages = []
@@ -86,10 +87,10 @@ for message in st.session_state.messages:
 
 # Initialize RAG chain dynamically using the robust BASE_DIR path
 def load_chain():
-    vector_store_path = BASE_DIR / "data" / "vector_store"
-    if not vector_store_path.exists() or not any(vector_store_path.iterdir()):
+    # (Re)build the index if it is missing or the documents changed since it was built
+    if not index_is_current():
         try:
-            with st.spinner("Building vector index for the first time..."):
+            with st.spinner("Building the vector index from the knowledge base..."):
                 build_vector_store()
         except Exception as e:
             st.sidebar.error(f"Vector Build Error: {e}")
@@ -117,4 +118,12 @@ if prompt:
                 except Exception as e:
                     response = f"An error occurred during retrieval: {e}"
             st.markdown(response)
+
+            # Show which documents the answer was based on
+            retriever = get_retriever()
+            if retriever:
+                with st.expander("📄 Sources"):
+                    for doc in retriever.invoke(prompt):
+                        st.markdown(f"**{Path(doc.metadata.get('source', '')).name}**")
+                        st.caption(doc.page_content[:300])
         st.session_state.messages.append({"role": "assistant", "content": response})

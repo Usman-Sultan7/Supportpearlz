@@ -1,3 +1,4 @@
+import hashlib
 import os
 import streamlit as st
 from pathlib import Path
@@ -11,10 +12,27 @@ logger = setup_logging("build_index")
 
 # Dynamically locate the supportpearlz root directory
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
+KB_PATH = BASE_DIR / "data" / "knowledge_base"
+VECTOR_STORE_PATH = BASE_DIR / "data" / "vector_store"
+FINGERPRINT_FILE = VECTOR_STORE_PATH / "kb_fingerprint.txt"
+
+
+def kb_fingerprint() -> str:
+    """Hash of all knowledge-base documents: changes whenever a document changes."""
+    digest = hashlib.sha256()
+    for path in sorted(KB_PATH.glob("**/*.md")):
+        digest.update(path.name.encode("utf-8"))
+        digest.update(path.read_bytes())
+    return digest.hexdigest()
+
+
+def index_is_current() -> bool:
+    """True if a saved index exists and was built from the current documents."""
+    return FINGERPRINT_FILE.exists() and FINGERPRINT_FILE.read_text(encoding="utf-8").strip() == kb_fingerprint()
 
 def build_vector_store():
-    kb_path = BASE_DIR / "data" / "knowledge_base"
-    vector_store_path = BASE_DIR / "data" / "vector_store"
+    kb_path = KB_PATH
+    vector_store_path = VECTOR_STORE_PATH
 
     if not kb_path.exists() or not any(kb_path.iterdir()):
         logger.warning(f"Knowledge base directory is empty or missing at {kb_path}")
@@ -51,6 +69,7 @@ def build_vector_store():
     
     vector_store_path.mkdir(parents=True, exist_ok=True)
     vector_store.save_local(str(vector_store_path))
+    FINGERPRINT_FILE.write_text(kb_fingerprint(), encoding="utf-8")
     logger.info(f"Vector index successfully built and persisted to '{vector_store_path}'.")
 
 if __name__ == "__main__":
